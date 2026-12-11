@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""文件解锁 的实机回归（只跑本脚本自己，AGENTS.md 第 12 条）。
+r"""文件解锁 的实机回归（只跑本脚本自己，AGENTS.md 第 12 条）。
 
 前置：把 <名>.ahk 复制进 .build/Scripts 平铺目录，再运行：
   python scripts/文件解锁/test/run.py
 
-六层断言：
-  1. --selftest 纯逻辑（NtPath 幂等 / 保留名识别 / FPIF 找占用者 / 删含子目录的文件夹）；
+七层断言：
+  1. --selftest 纯逻辑（NtPath 幂等 / 保留名识别 / FPIF 找占用者 / 删含子目录的文件夹 /
+     含保留名子条目的文件夹识别与永久删除 / 递归识别嵌套目录）；
   2. inspect_ui 几何：窗口 672×352 + 列表/两按钮/状态条齐全，按钮宽≈文字宽+32（K25）；
   3. 拖入即检测端到端（WM_DROPFILES 注入）：
      - nul 保留名文件 → 状态「无占用」（不误报进程）；
@@ -14,6 +15,8 @@
   5. 解除占用全链路：点按钮 → 确认框出现 → 向 #32770 投 WM_COMMAND(IDYES=6)
      → 状态「解除完成」且行状态翻回「无占用」。
   6. 删除进回收站：文件消失 + `SHQueryRecycleBin` 项数 +1（证明可还原）。
+  7. 含保留名子条目（nul）的文件夹：跳过回收站，走 DeleteDirTree 永久逐层清空删除成功
+     （验证新经验：文件夹含保留名子项时回收站兜不住，必须逐层清空 + \\?\ 直通删保留名子项再删父目录）。
 
 确认框注入口径：AHK v2 的 MsgBox 返回的是按钮**字符串**（"Yes"），不是 6；
 比较写成 `!= 6` 会恒真、每次都当作用户取消（1.1.2 的真 bug）。
@@ -72,9 +75,13 @@ def test_selftest(m, sid):
     text = OUT.read_text(encoding="utf-8")
     assert "fails=0" in text, f"自测有失败项:\n{text}"
     for kw in ("NtPath 盘符前缀", "NtPath UNC 前缀", "FPIF 找出占用本文件的进程 PID",
-               "删除保留名文件 con"):
+               "删除保留名文件 con",
+               "含保留名子条目的文件夹识别（HasReservedNameChild）",
+               "含保留名子条目的文件夹递归识别（嵌套目录）",
+               "含保留名目录的文件夹识别（名为保留名的目录，D 循环）",
+               "含保留名子条目的文件夹永久删除"):
         assert kw in text, f"自测断言缺失: {kw}"
-    print("  [1/6] selftest 全绿（NtPath / FPIF / 占用检测 / 删保留名）")
+    print("  [1/7] selftest 全绿（NtPath / FPIF / 占用检测 / 删保留名）")
 
 
 def read_ui(m, sess):
@@ -108,7 +115,7 @@ def test_geometry(m, sess):
     assert btn_y and min(btn_y) in (288, 289), f"操作行 y 应≈288: {btn_y}"
     # 状态条在 y322；窗口高 352 = 322 + 30，无多余底部空白
     assert c.get("h") == 352, f"窗口高应=352（状态条贴底）: {c}"
-    print("  [2/6] GUI 几何 672×352 + 列表/解除占用/删除按钮齐全（无输入框、无顶部说明行）")
+    print("  [2/7] GUI 几何 672×352 + 列表/解除占用/删除按钮齐全（无输入框、无顶部说明行）")
 
 
 def find_gui_hwnd():
@@ -165,7 +172,7 @@ def test_drop_detect(m, sess):
         rows = list_rows(m, sess)
         assert rows and any("nul" in str(r) and "无占用" in str(r) for r in rows), \
             f"nul 未显示无占用（可能误报占用进程）: {rows}"
-        print("  [3/6] 拖入即检测：nul 保留名文件正确显示「无占用」")
+        print("  [3/7] 拖入即检测：nul 保留名文件正确显示「无占用」")
 
         # holder 占用的普通文件
         demo = os.path.join(d, "locked.txt")
@@ -189,6 +196,12 @@ def test_drop_detect(m, sess):
                 pass
             HOLDER_OUT.unlink(missing_ok=True)
     finally:
+        # nul 是保留名文件，shutil.rmtree 删不掉（A_Temp 曾留 22 个 unlock_test_ 残留实证）：
+        # 必须先 \\?\ 直通删掉 nul 本体，目录树才可删
+        try:
+            _kernel32.DeleteFileW(ctypes.c_wchar_p("\\\\?\\" + os.path.join(d, "nul").replace("/", "\\")))
+        except Exception:
+            pass
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -237,7 +250,7 @@ def test_resize(m, sess):
     time.sleep(0.6)
     cr = read_ui(m, sess)["windows"][0]["client"]
     assert abs(cr["h"] - c["h"]) <= 2 and abs(cr["w"] - c["w"]) <= 2, f"还原尺寸不对: {cr} vs {c}"
-    print("  [4/6] 缩放/最大化：列表吸收余量、状态条贴底、按钮不被拉伸")
+    print("  [4/7] 缩放/最大化：列表吸收余量、状态条贴底、按钮不被拉伸")
 
 
 def click_control(m, sess, text):
@@ -286,7 +299,7 @@ def test_unlock_flow(m, sess):
         joined = " | ".join(t for t in texts if t)
         assert "解除完成" in joined, f"状态条未显示解除完成（可能又被当成取消）: {joined}"
         assert "已取消" not in joined, f"确认框的「是」被误判为取消: {joined}"
-        print("  [5/6] 解除占用全链路：确认「是」→ 结束后状态翻回「无占用」")
+        print("  [5/7] 解除占用全链路：确认「是」→ 结束后状态翻回「无占用」")
     finally:
         if holder is not None and holder.poll() is None:
             holder.terminate()
@@ -330,7 +343,52 @@ def test_delete_to_recycle(m, sess):
     joined = " | ".join(t for t in texts if t)
     assert re.search(r"回收站 [1-9]\d* 项", joined), f"状态条未说明已进回收站: {joined}"
     shutil.rmtree(d, ignore_errors=True)
-    print("  [6/6] 删除进回收站：文件消失且回收站项数 +1（可还原）")
+    print("  [6/7] 删除进回收站：文件消失且回收站项数 +1（可还原）")
+
+
+def test_delete_folder_with_nul(m, sess):
+    """含保留名子条目（nul）的文件夹：跳过回收站，走 DeleteDirTree 永久逐层清空删除。"""
+    d = tempfile.mkdtemp(prefix="ahkdeck_folder_nul_")
+    try:
+        folder = os.path.join(d, "folder-nul")
+        os.makedirs(folder)
+        nul = os.path.join(folder, "nul")
+        nt_nul = "\\\\?\\" + nul.replace("/", "\\")
+        h = _kernel32.CreateFileW(nt_nul, 0x40000000, 0, None, 2, 0x80, None)
+        assert h and h != ctypes.c_void_p(-1).value, "造含 nul 子条目的文件夹样本失败"
+        _kernel32.CloseHandle(h)
+
+        hwnd = find_gui_hwnd()
+        assert hwnd, "找不到文件解锁窗口"
+        drop_files(hwnd, folder)
+        time.sleep(1.5)
+        rows = list_rows(m, sess)
+        assert rows and any("folder-nul" in str(r) for r in rows), f"文件夹未进入列表: {rows}"
+
+        click_control(m, sess, "删除")
+        time.sleep(1.2)
+        dlg = _user32.FindWindowW("#32770", "文件解锁 · 确认删除")
+        assert dlg, "删除确认框未出现"
+        _user32.PostMessageW(wintypes.HWND(dlg), 0x111, 6, 0)   # IDYES
+        time.sleep(3.0)
+
+        assert not os.path.exists(folder), "含保留名子条目的文件夹未被删除（回收站兜不住，应走永久逐层清空）"
+        # 永久删除（非回收站）：回收站项数应不变，与普通文件进回收站形成区分
+        drive = os.path.splitdrive(folder)[0] + "\\"
+        rb0 = recycle_bin_items(drive)
+        time.sleep(1.0)
+        rb1 = recycle_bin_items(drive)
+        assert rb1 == rb0, f"含保留名子条目（nul）的文件夹应走永久逐层清空（回收站项数 {rb0} → {rb1}）"
+        print("  [7/7] 含保留名子条目（nul）的文件夹：跳过回收站，永久逐层清空删除成功")
+    finally:
+        # 若删除流程失败（断言红），folder 里还留着 nul：同样 \\?\ 直通兜底，不留残留
+        try:
+            _kernel32.DeleteFileW(ctypes.c_wchar_p("\\\\?\\" + os.path.join(folder, "nul").replace("/", "\\")))
+        except Exception:
+            pass
+        if os.path.exists(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def main():
@@ -350,6 +408,7 @@ def main():
         test_resize(m, sess)
         test_unlock_flow(m, sess)
         test_delete_to_recycle(m, sess)
+        test_delete_folder_with_nul(m, sess)
 
         out = m.call("get_session_output", {"session": sess})
         assert not out.get("errors"), f"GUI 有运行时错误: {out.get('errors')}"

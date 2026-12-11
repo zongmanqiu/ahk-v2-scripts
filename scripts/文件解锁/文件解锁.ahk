@@ -2,10 +2,10 @@
 ; @name         文件解锁
 ; @id           file-unlock
 ; @namespace    https://gitee.com/qiuzongman/ahk-v2-scripts
-; @version      1.3.3
+; @version      1.4.0
 ; @description  拖入文件或文件夹，自动检测占用，一键解除占用或删除（含保留名/权限受限文件）
 ; @author       邱宗满
-; @date         2026-11-25
+; @date         2026-12-12
 ; @license      AGPL-3.0
 ; @homepageURL  https://gitee.com/qiuzongman/ahk-v2-scripts
 ; @requires     AutoHotkey v2.0
@@ -1071,9 +1071,18 @@ DeleteSelected() {
         if (i >= 1 && i <= gItems.Length && IsReservedName(gItems[i].path))
             hard++
     }
+    ; 含保留名子条目的文件夹：回收站同样搬不进，需永久逐层清空删除，同样提前说明
+    hardFolders := 0
+    for i in idxs {
+        if (i >= 1 && i <= gItems.Length && IsDirPath(gItems[i].path)
+            && HasReservedNameChild(gItems[i].path))
+            hardFolders++
+    }
     tip := "将把以下项目放入回收站（可在回收站还原）：`n`n" names
     if hard
         tip .= "`n其中 " hard " 项是 Windows 保留名文件，回收站不支持，只能永久删除。`n"
+    if hardFolders
+        tip .= "其中 " hardFolders " 个文件夹含保留名子条目，回收站同样放不进，将先逐层清空再永久删除。`n"
     if MsgBox(tip . "`n确定继续？", "文件解锁 · 确认删除", 0x4 | 0x30) != "Yes"
     {
         gStatus.Value := "已取消"
@@ -1146,6 +1155,12 @@ DeleteItem(path) {
         r := IsDirPath(path) ? DeleteDirTree(path) : DeleteOneFile(path)
         return r[1] ? [true, "", "purged"] : [false, r[2], ""]
     }
+    ; ★ 含保留名子条目的文件夹：回收站搬不进（保留名子项无法进回收站），
+    ;   走 DeleteDirTree 永久逐层清空（保留名子项用 \\?\ 直通删），父目录随之删掉
+    if IsDirPath(path) && HasReservedNameChild(path) {
+        r := DeleteDirTree(path)
+        return r[1] ? [true, "", "purged"] : [false, r[2], ""]
+    }
     r := RecyclePath(path)
     if r[1]
         return [true, "", "recycled"]
@@ -1212,6 +1227,29 @@ IsReservedName(path) {
         rest := SubStr(base, 4)
         if (rest = "1" || rest = "2" || rest = "3" || rest = "4" || rest = "5"
             || rest = "6" || rest = "7" || rest = "8" || rest = "9")
+            return true
+    }
+    return false
+}
+
+; 文件夹是否含 Windows 保留名条目（文件/目录及任意深度子目录；跳过 reparse point 链接，
+; 不递归进链接目标；回收站搬不进含保留名条目的文件夹，需跳过回收站走 DeleteDirTree
+; 永久逐层清空删除；保留名子项用 \\?\ 直通删）
+HasReservedNameChild(path, depth := 0) {
+    if depth > 32
+        return false
+    ; 分别枚举文件与目录（AHK v2 Loop Files 不支持 "A"），保留名可能是文件或目录名。
+    ; F 循环只判名：文件不可能有子项，递归进去只会白跑两次无匹配的枚举。
+    Loop Files NtPath(path) "\*", "F" {
+        if IsReservedName(A_LoopFilePath)
+            return true
+    }
+    Loop Files NtPath(path) "\*", "D" {
+        if IsReservedName(A_LoopFilePath)
+            return true
+        if IsLinkPath(A_LoopFilePath)
+            continue
+        if HasReservedNameChild(A_LoopFilePath, depth + 1)
             return true
     }
     return false
@@ -1299,6 +1337,52 @@ RunSelfTest(path) {
     dres := DeleteDirTree(dt)
     Emit((dres[1] ? "PASS " : "FAIL ") "删除含子目录的文件夹（自底向上）" (dres[1] ? "" : " " dres[2]))
     try DirDelete(dt, 1)
+
+    ; 6. 含保留名子条目的文件夹：跳过回收站走 DeleteDirTree（\\?\ 直通删保留名子项 + 删父目录）
+    f6 := A_Temp "\ahkdeck_folder_nul_" myPid
+    try DirDelete(f6, 1)
+    try DirCreate(f6)
+    nc6 := "\\?\" f6 "\nul"
+    h6 := DllCall("kernel32\CreateFileW", "Str", nc6, "UInt", 0x40000000
+        , "UInt", 0, "Ptr", 0, "UInt", 2, "UInt", 0x80, "Ptr", 0, "Ptr")
+    if (h6 != INVALID_HANDLE_VALUE && h6 != 0) {
+        DllCall("kernel32\CloseHandle", "Ptr", h6)
+    }
+    Emit((HasReservedNameChild(f6) ? "PASS " : "FAIL ") "含保留名子条目的文件夹识别（HasReservedNameChild）")
+    r6 := DeleteItem(f6)
+    Emit((r6[1] ? "PASS " : "FAIL ") "含保留名子条目的文件夹永久删除（先逐层清空、\\?\ 删保留名）" (r6[1] ? "" : " " r6[2]))
+    try DirDelete(f6, 1)
+
+    ; 7. 保留名嵌套在更深子目录（递归扫描覆盖，单层直接枚举会漏）
+    nn := A_Temp "\ahkdeck_nested_nul_" myPid
+    try DirDelete(nn, 1)
+    try DirCreate(nn "\sub")
+    try DirCreate(nn "\sub\sub")
+    nc7 := "\\?\" nn "\sub\sub\nul"
+    h7 := DllCall("kernel32\CreateFileW", "Str", nc7, "UInt", 0x40000000
+        , "UInt", 0, "Ptr", 0, "UInt", 2, "UInt", 0x80, "Ptr", 0, "Ptr")
+    if (h7 != INVALID_HANDLE_VALUE && h7 != 0) {
+        DllCall("kernel32\CloseHandle", "Ptr", h7)
+    }
+    Emit((HasReservedNameChild(nn) ? "PASS " : "FAIL ") "含保留名子条目的文件夹递归识别（嵌套目录）")
+    ; 清理必须用真源 DeleteDirTree：内置 DirDelete 对含保留名的树删不掉（Temp 残留实证），
+    ; 顺带这条断言也证明识别器命中的样本树真能被 DeleteDirTree 删干净
+    rc7 := DeleteDirTree(nn)
+    Emit((rc7[1] ? "PASS " : "FAIL ") "第7条样本自清理（DeleteDirTree 删含嵌套保留名文件的树）" (rc7[1] ? "" : " " rc7[2]))
+    try DirDelete(nn, 1)
+
+    ; 8. 名为保留名的目录（"D" 循环覆盖）：目录名本身命中保留名，单层直接枚举会漏检
+    nd := A_Temp "\ahkdeck_reserveddir_" myPid
+    try DirDelete(nd, 1)
+    try DirCreate(nd "\sub")
+    ; 建名为 nul 的目录：必须用 CreateDirectoryW + \\?\ 直通。
+    ; 用 CreateFileW 会造出「名为 nul 的文件」（F 循环就能识别，测不到 D 循环），是假阳性。
+    nc8 := "\\?\" nd "\nul"
+    DllCall("kernel32\CreateDirectoryW", "Str", nc8, "Ptr", 0, "Int")
+    Emit((HasReservedNameChild(nd) ? "PASS " : "FAIL ") "含保留名目录的文件夹识别（名为保留名的目录，D 循环）")
+    rc8 := DeleteDirTree(nd)
+    Emit((rc8[1] ? "PASS " : "FAIL ") "第8条样本自清理（DeleteDirTree 删含保留名目录的树）" (rc8[1] ? "" : " " rc8[2]))
+    try DirDelete(nd, 1)
 
     fails := 0
     for ln in StrSplit(out, "`n")
