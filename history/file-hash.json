@@ -3,6 +3,13 @@
   "id": "file-hash",
   "versions": [
     {
+      "version": "1.2.2",
+      "date": "2026-12-27",
+      "gitee": "https://gitee.com/qiuzongman/ahk-v2-scripts/releases/download/file-hash-1.2.2/file-hash.ahk",
+      "github": "https://github.com/zongmanqiu/ahk-v2-scripts/releases/download/file-hash-1.2.2/file-hash.ahk",
+      "sizeKb": 18.7
+    },
+    {
       "version": "1.2.1",
       "date": "2026-11-15",
       "gitee": "https://gitee.com/qiuzongman/ahk-v2-scripts/releases/download/file-hash-1.2.1/file-hash.ahk",

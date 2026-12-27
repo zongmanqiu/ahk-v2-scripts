@@ -3,6 +3,13 @@
   "id": "double-click-debounce",
   "versions": [
     {
+      "version": "1.2.2",
+      "date": "2026-12-27",
+      "gitee": "https://gitee.com/qiuzongman/ahk-v2-scripts/releases/download/double-click-debounce-1.2.2/double-click-debounce.ahk",
+      "github": "https://github.com/zongmanqiu/ahk-v2-scripts/releases/download/double-click-debounce-1.2.2/double-click-debounce.ahk",
+      "sizeKb": 9.7
+    },
+    {
       "version": "1.2.1",
       "date": "2026-11-15",
       "gitee": "https://gitee.com/qiuzongman/ahk-v2-scripts/releases/download/double-click-debounce-1.2.1/double-click-debounce.ahk",
