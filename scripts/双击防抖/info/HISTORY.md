@@ -2,6 +2,17 @@
 
 只增不改：每次发版在最上面加一段 `## <版本>（日期）`。
 
+## 1.2.2（2026-12-27）
+
+**设置窗间隔输入框浅蓝厚边根治：整块 FRAME 父块露线 → WHITE 白底垫块 + 四条 1px FRAME 线**
+
+- 与「软件卸载 1.0.22」同构（m259 排查）：整块 `BackgroundB7C8E0` 父块 + `Multi` Edit +
+  `SetEditRect(EM_SETRECT, top=2)` 在部分主题下会挤出 3~7px 不对称浅蓝厚边；色值本身合规，问题在画法。
+- 修法（§10.4 第 2 条合法画法）：循环内新增 `wWhite`（`WHITE` 白底垫块，`HWND_BOTTOM`）
+  + 四条 1px `FRAME` 线替换整块 `FRAME` 父块；`top=2` 居中不动。
+- 验收：`test/run.py` 新增 `test_interval_underlay`（对 1.2.1 跑红）；
+  `python tools/ui_static.py 双击防抖` 与 `python scripts/双击防抖/test/run.py` 均通过。
+
 ## 1.2.1（2026-11-15）
 
 - **配置移入同名文件夹**：`双击防抖.ini` → `双击防抖\双击防抖.ini`。这条现在写进了

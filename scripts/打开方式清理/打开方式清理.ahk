@@ -2,10 +2,10 @@
 ; @name         打开方式清理
 ; @id           open-with-cleaner
 ; @namespace    https://gitee.com/qiuzongman/ahk-v2-scripts
-; @version      1.6.2
+; @version      1.6.3
 ; @description  扫描 Windows「打开方式」相关的 13 处注册表位置，列出并清理失效残留
 ; @author       邱宗满
-; @date         2026-11-25
+; @date         2026-12-27
 ; @license      AGPL-3.0
 ; @homepageURL  https://gitee.com/qiuzongman/ahk-v2-scripts
 ; @requires     AutoHotkey v2.0
@@ -32,6 +32,9 @@
 ; 滚轮与键盘翻页，滚动范围也塌成 0），改为自管竖向滚动状态并由脚本接管滚轮与翻页；
 ; 最大化再复原后列表右侧留一大块白（改列宽后行底色范围停在旧列宽），改为改完列宽整表重绘。
 ; 横向滚动条撤掉：横向 LVM_SCROLL 实测不生效，那根条一直是装饰品，列宽改为做进视口。
+; 1.6.3 搜索框厚边根治：整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT
+; 格式化矩形挤出一圈浅蓝厚边（见 软件卸载 1.0.23 / m259）；改 WHITE 白底垫块（HWND_BOTTOM）
+; + 四条 1px FRAME 线（§10.4 第 2 条合法画法），OnGuiSize 同步 Move，top=2 居中不动。
 
 #Requires AutoHotkey v2.0
 #SingleInstance Force
@@ -610,7 +613,8 @@ HeaderClick(n) {
 S := {
     all: [], view: [], seen: Map(), dupes: 0,
     mui: Map(), exe: Map(), pid: Map(), fname: Map(), pathDirs: [],
-    gui: 0, lv: 0, lvFrame: 0, sb: 0, search: 0,
+    gui: 0, lv: 0, lvFrame: 0, sb: 0,
+    search: 0, searchWhite: 0, searchTop: 0, searchBot: 0, searchLft: 0, searchRgt: 0,
     fTop: 0, fBot: 0, fLft: 0, fRgt: 0,
     hdr: [], hdrBand: 0, colW: [],
     scanning: false, steps: [], step: 0, t0: 0, scanMs: 0,
@@ -1159,10 +1163,19 @@ BuildGui() {
     g.Add("Text", "x252 y12 w32 h28 BackgroundF7F9FC c202B3A +0x200", "搜索")
     ; 工具行分三段：左侧 3 个固定按钮、右侧 3 个贴右缘按钮、中间搜索框吃余量。
     ; 三个右侧按钮的句柄要留着，OnGuiSize 里随窗口宽度一起挪。
-    S.searchFrame := g.Add("Text", "x292 y12 w516 h28 BackgroundB7C8E0")
+    ; 1.6.3：WHITE 白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法），
+    ; 替代整块 FRAME 父块露线——避免部分主题下 Edit 背景区缩小露出浅蓝厚边。
+    S.searchWhite := g.Add("Text", "x292 y12 w516 h28 BackgroundFFFFFF -0x100")
+    DllCall("user32\SetWindowPos", "Ptr", S.searchWhite.Hwnd, "Ptr", 1, "Ptr", 0, "Ptr", 0, "Ptr", 0
+        , "Ptr", 0, "UInt", 0x0007)   ; HWND_BOTTOM：垫在 Edit 之下，不盖住输入框
     S.search := g.Add("Edit", "x293 y13 w514 h26 -E0x200 Multi -VScroll -WantReturn -Wrap BackgroundFFFFFF c202B3A", "")
     SetEditRect(S.search.Hwnd, 8, 2, 508, 26)
     S.search.OnEvent("Change", (*) => SetTimer(ApplySearch, -250))
+    ; -0x100 = 去掉 SS_NOTIFY：1px 框线不抢命中，落在边上的点击直接给输入框。
+    S.searchTop := g.Add("Text", "x292 y12 w516 h1 BackgroundB7C8E0 -0x100")
+    S.searchBot := g.Add("Text", "x292 y39 w516 h1 BackgroundB7C8E0 -0x100")
+    S.searchLft := g.Add("Text", "x292 y12 w1 h28 BackgroundB7C8E0 -0x100")
+    S.searchRgt := g.Add("Text", "x807 y12 w1 h28 BackgroundB7C8E0 -0x100")
     S.btnCopy := FlatButton(g, 816, 12, 84, 28, "复制路径", "EBF2FB", "B7C8E0", (*) => CopyPath())
     S.btnDel := FlatButton(g, 908, 12, 84, 28, "删除选中", "EBF2FB", "B7C8E0", (*) => DeleteChecked())
     S.btnHist := FlatButton(g, 1000, 12, 84, 28, "历史记录", "EBF2FB", "B7C8E0", (*) => ShowHistory())
@@ -1272,9 +1285,13 @@ OnGuiSize(g, state, w, h) {
     searchW := copyX - 8 - 292
     if (searchW < 120)
         searchW := 120
-    S.searchFrame.Move(292, 12, searchW + 2, 28)
+    S.searchWhite.Move(292, 12, searchW + 2, 28)
     S.search.Move(293, 13, searchW, 26)
     SetEditRect(S.search.Hwnd, 8, 2, searchW - 6, 26)
+    S.searchTop.Move(292, 12, searchW + 2, 1)
+    S.searchBot.Move(292, 39, searchW + 2, 1)
+    S.searchLft.Move(292, 12, 1, 28)
+    S.searchRgt.Move(292 + searchW + 1, 12, 1, 28)
 
     ; 原生滚动条在列表内部：先定列表尺寸，再按「可视宽」（已扣掉原生竖条）分配列宽，
     ; 否则列宽按窗口宽算会多出一条，溢出到横向条上。

@@ -2,6 +2,29 @@
 
 只增不改：每次发版在最上面加一段 `## <版本>（日期）`。
 
+## 1.0.23（2026-12-27）
+
+**搜索框浅蓝粗边根治：整块 FRAME 父块露线 → WHITE 白底垫块 + 四条 1px FRAME 线**
+
+- 用户截图反馈「搜索输入框颜色有问题」：实测截图客户区坐标，搜索框内底 `#FFFFFF`、
+  窗口底 `#F7F9FC`、框线 `#B7C8E0` 三个色值全部合规（§10.2.1 八色内），但框线不是 1px：
+  顶边 y12–14（3px）、左边 x56–62（7px）、右边 x651–655（5px）、底边 y39（1px）。
+  视觉上就是一块浅蓝凹陷厚框，而非规范要求的 1px 细线。
+- 机理：`Multi` Edit 的 `EM_SETRECT(left=8, top=2, right=590, bottom=26)` 在部分系统主题下
+  会约束背景重绘区，白区缩到约 x63–650 / y15–38，把整块 `B7C8E0` 父块（`gSearchFrame`）
+  露出成一圈不对称厚边。本机 96 DPI 下独立运行、宿主 `--run` 屏幕抓图与 `capture_ui`
+  均为 1px 细框，说明这是主题敏感画法，不是色值错。
+- 修法（§10.4 第 2 条合法画法，与列表区同款）：新增 `gSearchWhite`（`WHITE` 白底垫块，
+  `HWND_BOTTOM` 压在 Edit 下）+ 四条 1px `FRAME` 线 `gSearchTop/gSearchBot/gSearchLft/gSearchRgt`，
+  替换 `gSearchFrame`。即使 Edit 背景只画在格式化矩形内，露出的仍是白色，框线恒为 1px；
+  `top=2` 垂直居中不动。Layout 同步 Move，失效数组改为「白底垫块 → Edit → 四条线」。
+- 验收：`test_search_underlay` 新断言对 1.0.22 跑红（缺白底垫块与四条线）；
+  `python tools/ui_static.py 软件卸载` 10/10、`python scripts/软件卸载/test/run.py` ALL PASS；
+  宿主 `--run` 后 `PrintWindow` 抓主窗像素实测：搜索框内底 `#FFFFFF` 15529px（x57–654 / y13–38），
+  `#B7C8E0` 框线 1252px 且四边恒 1px（y12 600px、y39 600px、x56 28px、x655 28px）；
+  对比用户原截图 4892px 厚边（顶 3px / 左 7px / 右 5px / 底 1px）。
+  请用户在原截图环境复测确认厚边消除。
+
 ## 1.0.22（2026-11-24）
 
 **真正根因：原生滚动条画在非客户区，`InvalidateRect` 永远擦不到——改用 `WM_NCCALCSIZE` 子类根治**

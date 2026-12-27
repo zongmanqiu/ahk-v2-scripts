@@ -57,8 +57,24 @@ def texts_of(nodes, cls="Static"):
     return [n.get("text") or "" for n in nodes if n.get("class") == cls]
 
 
+def test_path_underlay(src):
+    """路径输入框白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法，1.2.2）。
+
+    旧版整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT 格式化矩形
+    挤出一圈 3~7px 浅蓝厚边（见 软件卸载 1.0.22 / m259）。本断言对 1.2.1 会红。"""
+    ok = ('gPathWhite := gGui.Add("Text"' in src
+          and "BackgroundFFFFFF" in src[src.index("gPathWhite := gGui.Add"):
+                                      src.index("gPathEdit := gGui.Add")]
+          and src.index("gPathWhite := gGui.Add") < src.index("gPathEdit := gGui.Add")
+          and all(f'{k} := gGui.Add("Text"' in src
+                  for k in ("gPathTop", "gPathBot", "gPathLft", "gPathRgt"))
+          and 'gGui.Add("Text", "x16 y12 w456 h28 BackgroundB7C8E0")' not in src)
+    check("路径输入框白底垫块 + 四条 1px FRAME 线（厚边根因）", ok)
+
+
 def main():
     src = open(SCRIPT, encoding="utf-8").read()
+    test_path_underlay(src)
 
     m = MCP(timeout=120)
     sid = None

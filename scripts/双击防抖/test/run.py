@@ -61,8 +61,23 @@ def read_ini(path):
     return cp
 
 
+def test_interval_underlay(src):
+    """三个间隔输入框白底垫块 + 四条 1px FRAME 线（1.2.2）。
+
+    旧版整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT 挤出浅蓝厚边
+    （见 软件卸载 1.0.22 / m259）。本断言对 1.2.1 会红。"""
+    ok = ('wWhite := g.Add("Text", "x204 y" y " w112 h28 BackgroundFFFFFF -0x100")' in src
+          and 'g.Add("Text", "x204 y" y " w112 h1 BackgroundB7C8E0 -0x100")' in src
+          and 'g.Add("Text", "x204 y" (y + 27) " w112 h1 BackgroundB7C8E0 -0x100")' in src
+          and 'g.Add("Text", "x204 y" y " w1 h28 BackgroundB7C8E0 -0x100")' in src
+          and 'g.Add("Text", "x315 y" y " w1 h28 BackgroundB7C8E0 -0x100")' in src
+          and 'g.Add("Text", "x204 y" y " w112 h28 BackgroundB7C8E0")' not in src)
+    check("间隔输入框白底垫块 + 四条 1px FRAME 线（厚边根因）", ok)
+
+
 def main():
     src = open(SCRIPT, encoding="utf-8").read()
+    test_interval_underlay(src)
 
     # 干净起点：新位置整份删掉，旧位置写一份 1.1.0 形态的 ini。
     shutil.rmtree(os.path.join(WORK, "双击防抖"), ignore_errors=True)

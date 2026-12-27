@@ -56,8 +56,25 @@ def status_text(nodes):
     return long[0] if long else ""
 
 
+def test_search_underlay(src):
+    """搜索框白底垫块 + 四条 1px FRAME 线，且 OnGuiSize 同步 Move（1.6.3）。
+
+    旧版整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT 挤出浅蓝厚边
+    （见 软件卸载 1.0.22 / m259）。本断言对 1.6.2 会红。"""
+    keys = ("searchTop", "searchBot", "searchLft", "searchRgt")
+    ok = ('S.searchWhite := g.Add("Text"' in src
+          and "BackgroundFFFFFF" in src[src.index("S.searchWhite := g.Add"):
+                                      src.index("S.search := g.Add")]
+          and src.index("S.searchWhite := g.Add") < src.index("S.search := g.Add")
+          and all(f"S.{k} := g.Add(\"Text\"" in src for k in keys)
+          and all(f"S.{k}.Move(" in src for k in ("searchWhite",) + keys)
+          and "S.searchFrame" not in src)
+    check("搜索框白底垫块 + 四条 1px FRAME 线（厚边根因）", ok)
+
+
 def main():
     src = open(SCRIPT, encoding="utf-8").read()
+    test_search_underlay(src)
     m = MCP(timeout=120)
     try:
         m.initialize()

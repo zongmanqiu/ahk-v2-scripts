@@ -2,10 +2,10 @@
 ; @name         软件卸载
 ; @id           software-uninstall
 ; @namespace    https://gitee.com/qiuzongman/ahk-v2-scripts
-; @version      1.0.22
+; @version      1.0.23
 ; @description  扫描已安装程序，静默卸载并清理注册表与文件残留（Win10/11）
 ; @author       邱宗满
-; @date         2026-11-25
+; @date         2026-12-27
 ; @license      AGPL-3.0
 ; @homepageURL  https://gitee.com/qiuzongman/ahk-v2-scripts
 ; @requires     AutoHotkey v2.0
@@ -52,6 +52,11 @@
 ;    背景块在 z 序更靠上；若只单独 InvalidateRect 背景块，它会把上面的内容整块盖成
 ;    纯色（实测：搜索框被 B7C8E0 盖死）。因此 Layout 里只让 Move 自带的失效生效，
 ;    不单独失效任何背景块/外框。
+;  - 搜索框厚边根治（1.0.23）：旧版用整块 FRAME 父块露线，在部分系统主题下 Multi Edit 的
+;    EM_SETRECT 格式化矩形会约束背景重绘，白区缩小后露出 3~7px 浅蓝厚边（用户截图实测：
+;    顶 3px、左 7px、右 5px、底 1px）。改「WHITE 白底垫块（HWND_BOTTOM）+ 四条 1px FRAME
+;    线」（§10.4 第 2 条合法画法，与列表区同款）：即使 Edit 背景只画在格式化矩形内，露出
+;    的仍是白色，框线恒为 1px，且不动 top=2 垂直居中。
 ;  - 走过的弯路（已证伪，别重走）：Restart Manager 在本机 session 句柄恒 0、RmGetList
 ;    挂起（AHK + Python 双证，见 文件解锁\info\HISTORY.md 1.0.0 段）——本脚本不需要
 ;    RM，卸载命令直接来自注册表；全系统句柄枚举 90s+；句柄表 Object 字段 Win8+ 恒 0。
@@ -142,7 +147,8 @@ gLvNcProc := 0         ; ListView 的 WM_NCCALCSIZE 子类回调句柄（1.0.22�
 gLineTop := 0, gLineBot := 0, gLineLft := 0, gLineRgt := 0
 gBand := 0, gHdr1 := 0, gHdr2 := 0, gHdr3 := 0, gHdr4 := 0, gHdr5 := 0, gStBand := 0
 gBtnMain := 0, gBtnSub := 0
-gSearchFrame := 0, gSearch := 0, gSearchLabel := 0
+gSearchWhite := 0, gSearchTop := 0, gSearchBot := 0, gSearchLft := 0, gSearchRgt := 0
+gSearch := 0, gSearchLabel := 0
 gApps := []           ; 已安装程序 [{keyPath,name,version,publisher,instDate,location,uninstall,quiet,msi,info}]
 gLeft := []           ; 残留项 [{path,isReg,kind,bytes,note,checked}]
 gView := []           ; 当前显示行 = gApps/gLeft 经搜索过滤 + 排序后的子集
@@ -2022,7 +2028,7 @@ BuildGui() {
     global gGui, gList, gStatus, gInfo, gScroll, gApps
     global gLvWhite, gLineTop, gLineBot, gLineLft, gLineRgt, gLvNcProc
     global gBand, gHdr1, gHdr2, gHdr3, gHdr4, gHdr5, gStBand, gBtnMain, gBtnSub
-    global gSearchFrame, gSearch, gSearchLabel
+    global gSearchWhite, gSearchTop, gSearchBot, gSearchLft, gSearchRgt, gSearch, gSearchLabel
     global EDGE, ROW_W, H_HEADER, H_ACTION, H_STATUS
     gGui := Gui("+Resize +0x02000000", "软件卸载")
     ; WS_CLIPCHILDREN(0x02000000)：父窗口别刷在子控件上
@@ -2037,13 +2043,21 @@ BuildGui() {
     gGui.OnEvent("Size", OnSize)
 
     ; 搜索行（y12 h28）：标签 + 输入框吃满行宽（§10.3.3 输入行：label + 弹性 Edit）。
+    ; 1.0.23：白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法，与列表区同款），
+    ; 替代整块 FRAME 父块露线——避免部分主题下 Edit 背景区缩小露出浅蓝厚边。
     gSearchLabel := gGui.Add("Text", "x" EDGE " y12 w32 h" H_ACTION " BackgroundF7F9FC c202B3A +0x200", "搜索")
-    ; -0x100 = 去掉 SS_NOTIFY：框线不再抢命中，落在 1px 边上的点击直接给输入框。
-    gSearchFrame := gGui.Add("Text", "x56 y12 w" (ROW_W - 40) " h" H_ACTION " BackgroundB7C8E0 -0x100")
+    gSearchWhite := gGui.Add("Text", "x56 y12 w" (ROW_W - 40) " h" H_ACTION " BackgroundFFFFFF -0x100")
+    DllCall("user32\SetWindowPos", "Ptr", gSearchWhite.Hwnd, "Ptr", 1, "Ptr", 0, "Ptr", 0, "Ptr", 0
+        , "Ptr", 0, "UInt", 0x0007)   ; HWND_BOTTOM：垫在 Edit 之下，不盖住输入框
     gSearch := gGui.Add("Edit", "x57 y13 w" (ROW_W - 42) " h" (H_ACTION - 2)
         . " -E0x200 Multi -VScroll -WantReturn -Wrap BackgroundFFFFFF c202B3A", "")
     SetEditRect(gSearch.Hwnd, 8, 2, ROW_W - 50, 26)
     gSearch.OnEvent("Change", (*) => SetTimer(ApplySearch, -250))
+    ; -0x100 = 去掉 SS_NOTIFY：1px 框线不抢命中，落在边上的点击直接给输入框。
+    gSearchTop := gGui.Add("Text", "x56 y12 w" (ROW_W - 40) " h1 BackgroundB7C8E0 -0x100")
+    gSearchBot := gGui.Add("Text", "x56 y39 w" (ROW_W - 40) " h1 BackgroundB7C8E0 -0x100")
+    gSearchLft := gGui.Add("Text", "x56 y12 w1 h" H_ACTION " BackgroundB7C8E0 -0x100")
+    gSearchRgt := gGui.Add("Text", "x" (56 + ROW_W - 40 - 1) " y12 w1 h" H_ACTION " BackgroundB7C8E0 -0x100")
 
     ; 列表区（y46 起）：白底块 + 四边各一条 1px FRAME 线（§10.4 / K42）。
     ; ★必须先铺白底块 gLvWhite：ShowScrollBar(FALSE) 只摘原生条样式位，ListView 不会接管那
@@ -2204,7 +2218,7 @@ Layout(cw, ch) {
     global gLvWhite, gLineTop, gLineBot, gLineLft, gLineRgt
     global gBand, gList, gScroll, gInfo
     global gStBand, gStatus, gBtnMain, gBtnSub
-    global gSearchLabel, gSearchFrame, gSearch
+    global gSearchLabel, gSearchWhite, gSearchTop, gSearchBot, gSearchLft, gSearchRgt, gSearch
     RIGHT := cw - EDGE
     rowW := cw - 2 * EDGE
     LIST_Y := 46                       ; 搜索行(12..40) + BLOCK_GAP(6) 之下
@@ -2214,11 +2228,15 @@ Layout(cw, ch) {
     if (LIST_H < 60)
         LIST_H := 60
 
-    ; 搜索行：标签固定，输入框吃满行宽（右侧贴内容右缘）。
+    ; 搜索行：标签固定，输入框吃满行宽（右侧贴内容右缘）；白底垫块 + 四条 1px 线。
     gSearchLabel.Move(EDGE, 12, 32, H_ACTION)
-    gSearchFrame.Move(56, 12, rowW - 40, H_ACTION)
+    gSearchWhite.Move(56, 12, rowW - 40, H_ACTION)
     gSearch.Move(57, 13, rowW - 42, H_ACTION - 2)
     SetEditRect(gSearch.Hwnd, 8, 2, rowW - 50, 26)
+    gSearchTop.Move(56, 12, rowW - 40, 1)
+    gSearchBot.Move(56, 12 + H_ACTION - 1, rowW - 40, 1)
+    gSearchLft.Move(56, 12, 1, H_ACTION)
+    gSearchRgt.Move(56 + rowW - 40 - 1, 12, 1, H_ACTION)
 
     ; 四条 1px 线围边 + 白底垫块（BuildGui 注释解释为什么必须）。
     gLvWhite.Move(EDGE + 1, LIST_Y + 1 + H_HEADER, rowW - 2, LIST_H - 2 - H_HEADER)
@@ -2240,7 +2258,7 @@ Layout(cw, ch) {
     ; 两者都失效，内容才会在背景之后画回来（K47 的整窗 Redraw 仍要避免，会闪）。
     for c in [gLvWhite, gLineTop, gLineBot, gLineLft, gLineRgt, gBand
         , gHdr1, gHdr2, gHdr3, gHdr4, gHdr5
-        , gSearchFrame, gSearchLabel, gSearch]
+        , gSearchWhite, gSearchLabel, gSearch, gSearchTop, gSearchBot, gSearchLft, gSearchRgt]
         DllCall("user32\InvalidateRect", "Ptr", c.Hwnd, "Ptr", 0, "Int", 1)
 
     xSub := RIGHT - gBtnSub.w

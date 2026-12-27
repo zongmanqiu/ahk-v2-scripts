@@ -498,7 +498,28 @@ def test_add_custom(m, sid):
         cleanup_custom_roots()
 
 
+def test_add_dialog_underlay():
+    """自定义菜单项两处输入框白底垫块 + 四条 1px FRAME 线（1.8.2）。
+
+    旧版整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT 挤出浅蓝厚边
+    （见 软件卸载 1.0.22 / m259）。本断言对 1.8.1 会红。"""
+    src = (REPO / "scripts" / NAME / f"{NAME}.ahk").read_text(encoding="utf-8-sig")
+    for tag, y_top, y_bot in (("Name", 32, 59), ("Cmd", 88, 115)):
+        white = f'gAdd{tag}White := gAddGui.Add("Text"'
+        edit = f'gAdd{tag} := gAddGui.Add("Edit"'
+        assert white in src, f"缺 {tag} 白底垫块"
+        assert src.index(white) < src.index(edit), f"{tag} 白底垫块必须在 Edit 之前"
+        assert "BackgroundFFFFFF" in src[src.index(white):src.index(edit)], f"{tag} 垫块必须为 WHITE"
+        for side in ("Top", "Bot", "Lft", "Rgt"):
+            assert f'gAdd{tag}{side} := gAddGui.Add("Text"' in src, f"缺 {tag} 1px 线 {side}"
+        assert f'gAddGui.Add("Text", "x16 y{y_top} w388 h28 BackgroundB7C8E0 -0x100")' not in src
+    assert 'gAddNameBot := gAddGui.Add("Text", "x16 y59 w388 h1 BackgroundB7C8E0 -0x100")' in src
+    assert 'gAddCmdBot := gAddGui.Add("Text", "x16 y115 w388 h1 BackgroundB7C8E0 -0x100")' in src
+    print("  [0] 自定义菜单项两处输入框白底垫块 + 四条 1px FRAME 线（厚边根因）")
+
+
 def main():
+    test_add_dialog_underlay()
     m = MCP()
     try:
         m.initialize()

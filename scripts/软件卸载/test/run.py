@@ -269,17 +269,39 @@ def test_invalidate_order():
     """Layout 的失效顺序：背景块之后必须紧跟它的内容控件。
 
     单独 InvalidateRect 背景块（Text 兄弟窗口、z 序在内容之上）会把内容整块盖成纯色；
-    实测搜索框被 B7C8E0 盖死。断言 gBand 在 gHdr1 之前、gSearchFrame 在 gSearch 之前，
+    实测搜索框被 B7C8E0 盖死。断言 gBand 在 gHdr1 之前、gSearchWhite 在 gSearch 之前，
     且两者都在同一个失效数组里。"""
     body = strip_comments(func_body("Layout"))
     m = re.search(r"for c in \[(.*?)\]", body, re.S)
     assert m, "Layout 找不到失效控件数组"
     arr = [s.strip() for s in m.group(1).replace("\n", " ").split(",")]
-    assert "gSearchFrame" in arr and "gSearch" in arr, "搜索框的内容控件没进失效数组"
-    assert arr.index("gSearchFrame") < arr.index("gSearch"), "先失效内容再失效框，框会盖住输入框"
+    assert "gSearchWhite" in arr and "gSearch" in arr, "搜索框的内容控件没进失效数组"
+    assert arr.index("gSearchWhite") < arr.index("gSearch"), "先失效内容再失效框，框会盖住输入框"
     assert "gBand" in arr and "gHdr1" in arr and arr.index("gBand") < arr.index("gHdr1"), \
         "列头带必须排在列头文字之前失效"
     print("  [8/9] 失效顺序：背景块先、内容控件后（色块根因）")
+
+
+def test_search_underlay():
+    """搜索框白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法，1.0.23）。
+
+    旧版用整块 FRAME 父块露线：在部分主题下 Multi Edit 的 EM_SETRECT 格式化矩形会约束
+    背景重绘，白区缩小后露出 3~7px 浅蓝厚边（用户截图实证：顶 3px、左 7px、右 5px）。
+    改白底垫块后，即使 Edit 背景只画在格式化矩形内，露出的仍是 WHITE，框线恒为 1px。
+    本断言对 1.0.22 会红（没有 gSearchWhite 与四条线）。"""
+    src = (Path(__file__).resolve().parents[1] / f"{NAME}.ahk").read_text(encoding="utf-8")
+    assert 'gSearchWhite := gGui.Add("Text"' in src, "缺搜索框白底垫块 gSearchWhite"
+    assert "BackgroundFFFFFF" in src[src.index("gSearchWhite := gGui.Add"):
+                                   src.index("gSearch := gGui.Add")], "白底垫块必须是 WHITE"
+    assert src.index("gSearchWhite := gGui.Add") < src.index("gSearch := gGui.Add"), \
+        "白底垫块必须在 Edit 之前创建（z 序在下，不盖住输入框）"
+    for line in ("gSearchTop", "gSearchBot", "gSearchLft", "gSearchRgt"):
+        assert f'{line} := gGui.Add("Text"' in src, f"缺搜索框 1px 线 {line}"
+        assert f"{line}.Move(" in src, f"Layout 缺 {line}.Move"
+    lay = strip_comments(func_body("Layout"))
+    assert "gSearchWhite.Move(" in lay, "Layout 必须 Move 搜索框白底垫块"
+    assert "gSearchFrame" not in src, "不应再保留整块 FRAME 父块 gSearchFrame"
+    print("  [8c] 搜索框白底垫块 + 四条 1px FRAME 线（厚边根因）")
 
 
 def test_hover_decode():
@@ -393,6 +415,7 @@ def main():
         test_native_cover()
         test_sync_repair()
         test_invalidate_order()
+        test_search_underlay()
         test_flush_atomic_regen()
         test_track_underlay()
         test_nc_subclass()

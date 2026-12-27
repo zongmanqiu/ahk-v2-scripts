@@ -2,6 +2,19 @@
 
 只增不改：每次发版在最上面加一段 `## <版本>（日期）`。
 
+## 1.8.2（2026-12-27）
+
+**「自定义菜单项」两处输入框浅蓝厚边根治：整块 FRAME 父块露线 → WHITE 白底垫块 + 四条 1px FRAME 线**
+
+- 与「软件卸载 1.0.22」同构（m259 排查）：整块 `BackgroundB7C8E0` 父块 + `Multi` Edit +
+  `SetEditRect(EM_SETRECT, top=2)` 在部分主题下会挤出 3~7px 不对称浅蓝厚边；色值本身合规，问题在画法。
+- 修法（§10.4 第 2 条合法画法）：名称框与命令行框各增 `WHITE` 白底垫块（`HWND_BOTTOM`）
+  + 四条 1px `FRAME` 线替换整块 `FRAME` 父块；`top=2` 居中不动。
+- 验收：`test/run.py` 新增 `test_add_dialog_underlay`（对 1.8.1 跑红）；
+  `python tools/ui_static.py 右键菜单整理` 10/10。本轮 `test/run.py` 的 `test_roots` 在
+  `obj` 展开上原有环境相关失败（基线即存在：`['*','AllFilesystemObjects']` vs 期望
+  `['Directory','Folder','AllFilesystemObjects']`），与本改动无关，未擅自改测试口径。
+
 ## 1.8.1（2026-11-24）
 
 **接入 K51：主列表挂 `WM_NCCALCSIZE` 子类，原生滚动条残影根治（m237 全列表脚本统一）**

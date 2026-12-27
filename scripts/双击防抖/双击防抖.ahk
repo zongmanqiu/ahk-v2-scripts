@@ -2,10 +2,10 @@
 ; @name         双击防抖
 ; @id           double-click-debounce
 ; @namespace    https://gitee.com/qiuzongman/ahk-v2-scripts
-; @version      1.2.1
+; @version      1.2.2
 ; @description  用低级鼠标钩子分别拦截左键、右键、中键间隔过短的连击，各键最小间隔可在托盘设置（0 关闭，10~500 ms）
 ; @author       邱宗满
-; @date         2026-11-15
+; @date         2026-12-27
 ; @license      AGPL-3.0
 ; @homepageURL  https://gitee.com/qiuzongman/ahk-v2-scripts
 ; @requires     AutoHotkey v2.0
@@ -163,6 +163,9 @@ PaintCaption(hwnd) {
 ; 三行字段都是「标签 180 + 8 + 输入框 112 = 300」，输入框右缘 316；
 ; 操作行两按钮右对齐到同一个 316 —— 输入框与按钮组共用右边界，不再左右错位。
 ; 去掉了 1.1.0 的底部状态条；窗口高 = 顶 12 + 12 + 28 + 4 + 28 + 4 + 28 + 6 + 28 + 底 12 = 150。
+; 1.2.2 输入框厚边根治：整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT
+; 格式化矩形挤出一圈浅蓝厚边（见 软件卸载 1.0.23 / m259）；改 WHITE 白底垫块（HWND_BOTTOM）
+; + 四条 1px FRAME 线（§10.4 第 2 条合法画法），top=2 居中不动。
 ShowSettings() {
     global gKeys
     g := Gui(, "双击防抖")
@@ -175,10 +178,19 @@ ShowSettings() {
         y := 12 + (i - 1) * 32
         g.Add("Text", "x16 y" y " w180 h28 BackgroundF7F9FC c202B3A +0x200"
             , k.name "最小间隔（ms）")
-        g.Add("Text", "x204 y" y " w112 h28 BackgroundB7C8E0")
+        ; 1.2.2：WHITE 白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法），
+        ; 替代整块 FRAME 父块露线——避免部分主题下 Edit 背景区缩小露出浅蓝厚边。
+        wWhite := g.Add("Text", "x204 y" y " w112 h28 BackgroundFFFFFF -0x100")
+        DllCall("user32\SetWindowPos", "Ptr", wWhite.Hwnd, "Ptr", 1, "Ptr", 0, "Ptr", 0, "Ptr", 0
+            , "Ptr", 0, "UInt", 0x0007)   ; HWND_BOTTOM：垫在 Edit 之下，不盖住输入框
         ed := g.Add("Edit", "x205 y" (y + 1) " w110 h26 -E0x200 Multi -VScroll -WantReturn -Wrap BackgroundFFFFFF c202B3A"
             , k.interval)
         SetEditRect(ed.Hwnd, 8, 2, 104, 26)
+        ; -0x100 = 去掉 SS_NOTIFY：1px 框线不抢命中，落在边上的点击直接给输入框。
+        g.Add("Text", "x204 y" y " w112 h1 BackgroundB7C8E0 -0x100")
+        g.Add("Text", "x204 y" (y + 27) " w112 h1 BackgroundB7C8E0 -0x100")
+        g.Add("Text", "x204 y" y " w1 h28 BackgroundB7C8E0 -0x100")
+        g.Add("Text", "x315 y" y " w1 h28 BackgroundB7C8E0 -0x100")
         edits.Push(ed)
     }
 

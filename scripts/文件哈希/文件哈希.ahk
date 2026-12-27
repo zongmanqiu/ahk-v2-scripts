@@ -2,10 +2,10 @@
 ; @name         文件哈希
 ; @id           file-hash
 ; @namespace    https://gitee.com/qiuzongman/ahk-v2-scripts
-; @version      1.2.1
+; @version      1.2.2
 ; @description  选或拖入文件，一趟读出 MD5/SHA1/SHA256/SHA384/SHA512 五种校验值，双击即复制
 ; @author       邱宗满
-; @date         2026-11-15
+; @date         2026-12-27
 ; @license      AGPL-3.0
 ; @homepageURL  https://gitee.com/qiuzongman/ahk-v2-scripts
 ; @requires     AutoHotkey v2.0
@@ -40,6 +40,9 @@
 ; 456+8+84+8+84=640、列表区整体框 149=26+121+2）；八色令牌换成浅底黑字，按钮改 1px
 ; 描边且不分主次（中蓝配近黑字发闷），列头带与列表落进同一个框，caption 与状态条同色。
 ; 状态条只留事实句与「·」，不写指令句、不写内部术语。
+; 1.2.2 输入框厚边根治：整块 FRAME 父块露线在部分主题下被 Multi Edit 的 EM_SETRECT
+; 格式化矩形挤出一圈浅蓝厚边（见 软件卸载 1.0.23 / m259）；改 WHITE 白底垫块（HWND_BOTTOM）
+; + 四条 1px FRAME 线（§10.4 第 2 条合法画法），白区恒满、框线恒 1px，top=2 居中不动。
 
 #Requires AutoHotkey v2.0
 #SingleInstance Force
@@ -55,7 +58,8 @@ ALGS := [{ name: "MD5", alg: 0x8003 },
          { name: "SHA512", alg: 0x800E }]
 CHUNK := 262144
 
-gGui := 0, gPathEdit := 0, gInfo := 0, gList := 0, gStatus := 0
+gGui := 0, gPathEdit := 0, gPathWhite := 0, gPathTop := 0, gPathBot := 0, gPathLft := 0, gPathRgt := 0
+gInfo := 0, gList := 0, gStatus := 0
 
 ; 一趟读取喂多柄。文件打不开直接抛 OSError（调用方呈现，不假成功）；
 ; 单算法建柄失败只污染自己那格，其余照常用同一趟数据出结果——失败隔离。
@@ -170,7 +174,7 @@ FlatButton(g, x, y, w, h, text, fill, edge, cb) {
 ; 不画自绘标题带：窗口标题已有名字、列头已列出三列，叠一条带属冗余。
 ; 切勿写控件的 GWL_ID(-12)：AHK 靠 WM_COMMAND 的控件 ID 派发 Click，改坏即按钮全哑。
 BuildGui() {
-    global gGui, gPathEdit, gInfo, gList, gStatus
+    global gGui, gPathEdit, gPathWhite, gPathTop, gPathBot, gPathLft, gPathRgt, gInfo, gList, gStatus
     gGui := Gui("", "文件哈希")
     gGui.BackColor := "F7F9FC"
     gGui.SetFont("s10", "Microsoft YaHei UI")
@@ -180,9 +184,18 @@ BuildGui() {
     ; 输入行：输入框吃余量 456 + 8 + 84 + 8 + 84 = 640。
     ; -E0x200 抵消 AHK 默认加的 WS_EX_CLIENTEDGE；Multi 系列凑 ES_MULTILINE 才能用 EM_SETRECT
     ; 把墨迹推到垂直居中（单行 Edit 对 0xB3 无效），top=2 只对 s10 + h26 实证有效。
-    gGui.Add("Text", "x16 y12 w456 h28 BackgroundB7C8E0")
+    ; 1.2.2：WHITE 白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法），
+    ; 替代整块 FRAME 父块露线——避免部分主题下 Edit 背景区缩小露出浅蓝厚边。
+    gPathWhite := gGui.Add("Text", "x16 y12 w456 h28 BackgroundFFFFFF -0x100")
+    DllCall("user32\SetWindowPos", "Ptr", gPathWhite.Hwnd, "Ptr", 1, "Ptr", 0, "Ptr", 0, "Ptr", 0
+        , "Ptr", 0, "UInt", 0x0007)   ; HWND_BOTTOM：垫在 Edit 之下，不盖住输入框
     gPathEdit := gGui.Add("Edit", "x17 y13 w454 h26 -E0x200 Multi -VScroll -WantReturn -Wrap BackgroundFFFFFF c202B3A", "")
     SetEditRect(gPathEdit.Hwnd, 8, 2, 448, 26)
+    ; -0x100 = 去掉 SS_NOTIFY：1px 框线不抢命中，落在边上的点击直接给输入框。
+    gPathTop := gGui.Add("Text", "x16 y12 w456 h1 BackgroundB7C8E0 -0x100")
+    gPathBot := gGui.Add("Text", "x16 y39 w456 h1 BackgroundB7C8E0 -0x100")
+    gPathLft := gGui.Add("Text", "x16 y12 w1 h28 BackgroundB7C8E0 -0x100")
+    gPathRgt := gGui.Add("Text", "x471 y12 w1 h28 BackgroundB7C8E0 -0x100")
     FlatButton(gGui, 480, 12, 84, 28, "选择文件", "EBF2FB", "B7C8E0", PickFile)
     FlatButton(gGui, 572, 12, 84, 28, "复制全部", "EBF2FB", "B7C8E0", CopyAll)
 

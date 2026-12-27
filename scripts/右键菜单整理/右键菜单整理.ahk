@@ -2,10 +2,10 @@
 ; @name         右键菜单整理
 ; @id           context-menu-tidy
 ; @namespace    https://gitee.com/qiuzongman/ahk-v2-scripts
-; @version      1.8.1
+; @version      1.8.2
 ; @description  拖入文件/文件夹读出它的右键菜单，或看桌面空白/文件夹空白的菜单，逐项隐藏、逐位调顺序、新增自定义命令项，只写 HKCU 随时可恢复
 ; @author       邱宗满
-; @date         2026-11-25
+; @date         2026-12-27
 ; @license      AGPL-3.0
 ; @homepageURL  https://gitee.com/qiuzongman/ahk-v2-scripts
 ; @requires     AutoHotkey v2.0
@@ -54,6 +54,10 @@
 ;   · RegDeleteTreeW/RegDeleteKeyW 的路径**不能带 HKCU\ 前缀**（传了返回 2）；AHK 的 RegDelete
 ;     删不掉带值或带子键的键，删旧副本必须走这两个 Win32。
 ;   · 拖入区与导航都是 Text 色块（+0x200 让文字垂直居中，Click 本身与样式位无关）。
+;
+; 1.8.2 自定义菜单项两处输入框厚边根治（m259）：整块 FRAME 父块露线在部分主题下被 Multi Edit
+; 的 EM_SETRECT 格式化矩形挤出一圈浅蓝厚边（见 软件卸载 1.0.23）；改 WHITE 白底垫块（HWND_BOTTOM）
+; + 四条 1px FRAME 线（§10.4 第 2 条合法画法），top=2 居中不动。
 
 #Requires AutoHotkey v2.0
 #SingleInstance Force
@@ -2055,6 +2059,8 @@ ObjScopeLabel(path) {
 ; 删掉整个键即完全撤销；不碰命令、不碰 HKLM、不提权。
 ; 作用范围直接复用 SceneRoots()：和隐藏走同一批位置根，列表里立刻可见。
 global gAddGui := 0, gAddName := 0, gAddCmd := 0, gAddRows := []
+global gAddNameWhite := 0, gAddNameTop := 0, gAddNameBot := 0, gAddNameLft := 0, gAddNameRgt := 0
+global gAddCmdWhite := 0, gAddCmdTop := 0, gAddCmdBot := 0, gAddCmdLft := 0, gAddCmdRgt := 0
 
 AddCustomVerb(sceneKey, dropPath, name, cmd) {
     roots := SceneRoots(sceneKey, dropPath)
@@ -2122,18 +2128,35 @@ SetEditRect(hwnd, left, top, right, bottom) {
 
 BuildAddGui() {
     global gAddGui, gAddName, gAddCmd
+    global gAddNameWhite, gAddNameTop, gAddNameBot, gAddNameLft, gAddNameRgt
+    global gAddCmdWhite, gAddCmdTop, gAddCmdBot, gAddCmdLft, gAddCmdRgt
     gAddGui := Gui("", "自定义菜单项")
     gAddGui.BackColor := "F7F9FC"
     gAddGui.SetFont("s10", "Microsoft YaHei UI")
     gAddGui.OnEvent("Close", (*) => gAddGui.Hide())
     gAddGui.Add("Text", "x16 y12 w388 h20 BackgroundF7F9FC c202B3A +0x200", "菜单项名称")
-    gAddGui.Add("Text", "x16 y32 w388 h28 BackgroundB7C8E0 -0x100")
+    ; 1.8.2：WHITE 白底垫块 + 四条 1px FRAME 线（§10.4 第 2 条合法画法），
+    ; 替代整块 FRAME 父块露线——避免部分主题下 Edit 背景区缩小露出浅蓝厚边。
+    gAddNameWhite := gAddGui.Add("Text", "x16 y32 w388 h28 BackgroundFFFFFF -0x100")
+    DllCall("user32\SetWindowPos", "Ptr", gAddNameWhite.Hwnd, "Ptr", 1, "Ptr", 0, "Ptr", 0, "Ptr", 0
+        , "Ptr", 0, "UInt", 0x0007)   ; HWND_BOTTOM：垫在 Edit 之下，不盖住输入框
     gAddName := gAddGui.Add("Edit", "x17 y33 w386 h26 -E0x200 Multi -VScroll -WantReturn -Wrap BackgroundFFFFFF c202B3A", "")
     SetEditRect(gAddName.Hwnd, 8, 2, 378, 26)
+    ; -0x100 = 去掉 SS_NOTIFY：1px 框线不抢命中，落在边上的点击直接给输入框。
+    gAddNameTop := gAddGui.Add("Text", "x16 y32 w388 h1 BackgroundB7C8E0 -0x100")
+    gAddNameBot := gAddGui.Add("Text", "x16 y59 w388 h1 BackgroundB7C8E0 -0x100")
+    gAddNameLft := gAddGui.Add("Text", "x16 y32 w1 h28 BackgroundB7C8E0 -0x100")
+    gAddNameRgt := gAddGui.Add("Text", "x403 y32 w1 h28 BackgroundB7C8E0 -0x100")
     gAddGui.Add("Text", "x16 y68 w388 h20 BackgroundF7F9FC c202B3A +0x200", "命令行")
-    gAddGui.Add("Text", "x16 y88 w388 h28 BackgroundB7C8E0 -0x100")
+    gAddCmdWhite := gAddGui.Add("Text", "x16 y88 w388 h28 BackgroundFFFFFF -0x100")
+    DllCall("user32\SetWindowPos", "Ptr", gAddCmdWhite.Hwnd, "Ptr", 1, "Ptr", 0, "Ptr", 0, "Ptr", 0
+        , "Ptr", 0, "UInt", 0x0007)   ; HWND_BOTTOM：垫在 Edit 之下，不盖住输入框
     gAddCmd := gAddGui.Add("Edit", "x17 y89 w386 h26 -E0x200 Multi -VScroll -WantReturn -Wrap BackgroundFFFFFF c202B3A", "")
     SetEditRect(gAddCmd.Hwnd, 8, 2, 378, 26)
+    gAddCmdTop := gAddGui.Add("Text", "x16 y88 w388 h1 BackgroundB7C8E0 -0x100")
+    gAddCmdBot := gAddGui.Add("Text", "x16 y115 w388 h1 BackgroundB7C8E0 -0x100")
+    gAddCmdLft := gAddGui.Add("Text", "x16 y88 w1 h28 BackgroundB7C8E0 -0x100")
+    gAddCmdRgt := gAddGui.Add("Text", "x403 y88 w1 h28 BackgroundB7C8E0 -0x100")
     ; 仿 ContextMenuManager 的浏览：选 exe 自动填名称与命令行；再加两个常用模板。
     FlatButton(gAddGui, 16, 124, 84, 28, "浏览…", (*) => BrowseCustom())
     FlatButton(gAddGui, 108, 124, 84, 28, "PowerShell", (*) => TplCustom("ps"))
